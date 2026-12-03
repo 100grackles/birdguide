@@ -873,7 +873,8 @@ body.filters-open .filters{visibility:visible;opacity:1;transform:none;transitio
    Species names, photos, sounds, range maps and ID traits come from the Bird Guide manifest.
    Point MANIFEST_URL at a newer release when one is published. */
 var MANIFEST_URL = 'https://media.audubon.org/release/en/12.08/full_manifest.json';
-var FIELD_GUIDE = 'https://www.audubon.org/field-guide/bird/';
+/* bird cards open the species landing page, which reads ?bird=<slug> (same slug rules as this page) */
+var SPECIES_PAGE = 'https://100grackles.github.io/speciespage/?bird=';
 var CFG = JSON.parse(document.getElementById('cfg').textContent);
 
 var $ = function(s, r){ return (r || document).querySelector(s); };
@@ -1016,7 +1017,7 @@ function buildIndex(list){
         .map(function(f){ var d = clean(f.description); return {src:f.original_path, label:d ? d.charAt(0).toUpperCase() + d.slice(1) : 'Recording'}; }),
       habitatText:clean(b.bird_habitat),
       featured:!!b.bird_featured, priority:!!b.bird_priority, usfws:clean(b.bird_usfws_list), iucn:clean(b.bird_iucn_red_list_2018),
-      url:FIELD_GUIDE + slugify(title), key:norm(title + ' ' + (b.bird_sci_name || '')),
+      url:SPECIES_PAGE + encodeURIComponent(slugify(title)), key:norm(title + ' ' + (b.bird_sci_name || '')),
       n:n, c:n.replace(/ /g, ''), s:norm(b.bird_sci_name), code:norm(b.bird_stamen_code).replace(/ /g, ''), aliases:aliases
     });
   });
