@@ -737,6 +737,16 @@ body.filters-open .filters{visibility:visible;opacity:1;transform:none;transitio
 .mitem .badge{margin-left:6px}
 .mitem:focus-visible{outline:2px solid var(--ui-primary-id);outline-offset:2px;border-radius:8px}
 
+/* ---------- search typeahead: species-page update (Figma "Search Typeahead") ---------- */
+/* notes read "label value" with the value in Medium, UI/foreground-accent; 8px between rows */
+.search-list li + li{margin-top:8px}
+.search-list small{color:var(--s-fg-accent)}
+.search-list small b{display:inline;font-size:inherit;line-height:inherit;font-weight:var(--w-med);white-space:normal;overflow:visible}
+/* bird photos in circles: 1px stroke drawn inside, over the image */
+.search-list img,.search-list .noimg{border:0;outline:1px solid var(--s-border);outline-offset:-1px}
+/* Compare "Add a bird": results float above everything instead of being clipped by the comparison table */
+.finder .search-pop.is-floating{position:fixed;right:auto;z-index:100;max-height:360px}
+
 @media (max-width:720px){.hero p{font-size:16px;line-height:24px}}
 </style>
 </head>
@@ -996,15 +1006,15 @@ function buildIndex(list){
     var voice = tagKeys(b.id_voices).map(function(v){ return v === 'hi' ? 'high' : v; });
     var n = norm(title), aliases = [];
     var addAlias = function(t, note){ var an = norm(t); if (an && an !== n && !aliases.some(function(a){ return a.n === an; })) aliases.push({n:an, note:note}); };
-    String(b.bird_alternate_names || '').split(/[,;]/).map(clean).filter(Boolean).forEach(function(a){ addAlias(a, 'Also called ' + a); });
+    String(b.bird_alternate_names || '').split(/[,;]/).map(clean).filter(Boolean).forEach(function(a){ addAlias(a, ['Also called', a]); });
     (Array.isArray(b.bird_taxonomy_log) ? b.bird_taxonomy_log : []).forEach(function(l){
       (l && Array.isArray(l.source_species) ? l.source_species : []).forEach(function(s){
         var nm = clean(s && s.name);
-        if (nm) addAlias(nm, /lump/i.test(l.type || '') ? 'Formerly ' + nm : 'Split from ' + nm);
+        if (nm) addAlias(nm, /lump/i.test(l.type || '') ? ['Formerly', nm] : ['Split from', nm]);
       });
     });
     var es = b.es && clean(b.es.title);
-    if (es) addAlias(es, 'Spanish name: ' + es);
+    if (es) addAlias(es, ['Spanish name:', es]);
     out.push({
       id:String(b.id), title:curly(title), sci:clean(b.bird_sci_name), fam:fam, pop:+b.bird_popularity || 0,
       reg:Array.isArray(b.bird_region) ? b.bird_region : [],
@@ -1061,6 +1071,7 @@ function useManifest(data){
   statusBox.hidden = true; errorBox.hidden = true;
   buildFilters(); buildFamilyList(); buildLocations();
   render();
+  openHashFamily();   /* a #fam-<slug> link opens that family once the birds have loaded */
   if (state.cmpOpen) renderModal();
 }
 function showLoadError(err, fromFile){
@@ -1624,7 +1635,7 @@ function findSpecies(raw, keep){
   ALL.forEach(function(e){
     if (keep && !keep(e)) return;
     var score = 0, via = '';
-    if (e.code && qc.length === 4 && e.code === qc){ score = 1000; via = e.n.indexOf(q) === 0 ? '' : 'Alpha code ' + e.code.toUpperCase(); }
+    if (e.code && qc.length === 4 && e.code === qc){ score = 1000; via = e.n.indexOf(q) === 0 ? '' : ['Alpha code', e.code.toUpperCase()]; }
     else if (e.n === q) score = 950;
     else if (e.n.indexOf(q) === 0) score = 900;
     else if (all(e.n)) score = 800;
@@ -1665,7 +1676,7 @@ function typeahead(o){
     o.list.innerHTML = results.map(function(r, k){
       return '<li id="' + o.id + '-' + k + '" role="option" aria-selected="false">' +
         (r.e.thumb ? '<img src="' + esc(r.e.thumb) + '" alt="" loading="lazy">' : '<span class="noimg"></span>') +
-        '<span class="nm"><b>' + esc(r.e.title) + '</b>' + (r.e.sci ? '<em>' + esc(r.e.sci) + '</em>' : '') + (r.via ? '<small>' + esc(r.via) + '</small>' : '') + '</span></li>';
+        '<span class="nm"><b>' + esc(r.e.title) + '</b>' + (r.e.sci ? '<em>' + esc(r.e.sci) + '</em>' : '') + (r.via ? '<small>' + esc(r.via[0]) + ' <b>' + esc(r.via[1]) + '</b></small>' : '') + '</span></li>';
     }).join('');
     setActive(results.length && norm(q) && o.autoActive ? 0 : -1);
   }
@@ -1760,6 +1771,8 @@ document.addEventListener('keydown', function(e){
 
 /* ---------------- compare ---------------- */
 var modalBack = $('#modalBack'), modalEl = $('#modal'), cmpBtn = $('#cmpBtn'), lastFocus = null;
+modalBack.addEventListener('scroll', function(){ if (finderPlace) finderPlace(); }, {passive:true});
+addEventListener('resize', function(){ if (finderPlace) finderPlace(); });
 function openModal(){
   lastFocus = mOptMenu.contains(document.activeElement) || document.activeElement === document.body ? (lastFocus || mOptBtn) : document.activeElement;
   state.cmpOpen = true; state.adding = false;
@@ -1951,8 +1964,20 @@ $('#modalContent').addEventListener('click', function(e){
     renderModal(); var same = $('[data-gal="' + gid + '"][data-d="' + t.getAttribute('data-d') + '"]', modalEl); if (same) same.focus();
   }
 });
+var finderPlace = null;
 function wireFinder(inp){
-  var api = typeahead({id:inp.id + '-opt', input:inp, pop:document.getElementById(inp.id + '-pop'), note:document.getElementById(inp.id + '-note'),
+  var fpop = document.getElementById(inp.id + '-pop'), ffield = inp.closest('.search-field') || inp;
+  fpop.classList.add('is-floating');
+  finderPlace = function(){
+    if (fpop.hidden || !fpop.isConnected) return;
+    var r = ffield.getBoundingClientRect(), m = 12, w = Math.max(r.width, Math.min(380, innerWidth - 2 * m));
+    fpop.style.left = Math.max(m, Math.min(r.left, innerWidth - w - m)) + 'px';
+    fpop.style.top = Math.round(r.bottom + 8) + 'px';
+    fpop.style.width = Math.round(w) + 'px';
+    fpop.style.maxHeight = Math.max(160, Math.round(innerHeight - r.bottom - 8 - m)) + 'px';
+  };
+  var mb = $('.m-body', $('#modalContent')); if (mb) mb.addEventListener('scroll', finderPlace, {passive:true});
+  var api = typeahead({id:inp.id + '-opt', input:inp, pop:fpop, place:finderPlace, note:document.getElementById(inp.id + '-note'),
     list:document.getElementById(inp.id + '-list'), autoActive:true,
     exclude:function(b){ return state.cmp.indexOf(b.id) !== -1; },
     onChoose:function(b){
@@ -1967,6 +1992,18 @@ function wireFinder(inp){
       else closeModal();
     }});
 }
+
+/* Species pages link to a family as #fam-<family-slug>: open the Family tab at that family (on load and on hash change) */
+function openHashFamily(){
+  var m = /^#fam-([a-z0-9-]+)$/.exec(location.hash);
+  if (!m || !ALL.length) return;
+  if (state.tab !== 'family') setTab('family');
+  var sec = document.getElementById('fam-' + m[1]);
+  if (!sec) return;
+  $$('#famList .fam').forEach(function(x){ x.setAttribute('aria-selected', slugify(x.getAttribute('data-fam')) === m[1] ? 'true' : 'false'); });
+  requestAnimationFrame(function(){ jumpTo(sec); });
+}
+window.addEventListener('hashchange', openHashFamily);
 
 /* ---------------- start ---------------- */
 loadManifest();
